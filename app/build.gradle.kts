@@ -36,6 +36,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/libv2ray.aar"))
     implementation("androidx.compose.material:material-icons-extended:1.6.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
