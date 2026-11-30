@@ -2,30 +2,63 @@ package com.mob.mikheev
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mob.mikheev.vpn.ConnectionState
+import com.mob.mikheev.vpn.VlessLinkParser
+import com.mob.mikheev.vpn.VpnManager
+import com.mob.mikheev.vpn.VpnStatus
+import com.mob.mikheev.vpn.VpnStorage
 
 val PurpleMain = Color(0xFF8442AA)
 val DarkBg = Color(0xFF0B142A)
@@ -37,7 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            var isDarkTheme by remember { mutableStateOf(true) }
+            var isDarkTheme by rememberSaveable { mutableStateOf(true) }
 
             FastikVpnApp(isDarkTheme = isDarkTheme) { isDarkTheme = it }
         }
@@ -46,14 +79,27 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+
     val backgroundColor = if (isDarkTheme) DarkBg else LightBg
     val textColor = if (isDarkTheme) Color.White else Color.Black
     val surfaceColor = if (isDarkTheme) DarkSurface else LightSurface
     val accentColor = PurpleMain
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var pendingLink by remember { mutableStateOf<String?>(null) }
 
-    var isConnected by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        pendingLink?.let { link ->
+            VpnManager.connect(context, link)
+            pendingLink = null
+        }
+    }
+
+    val state = VpnStatus.state
+    val isActive = state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING
 
     Scaffold(
         containerColor = backgroundColor,
@@ -77,9 +123,29 @@ fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
                     textColor = textColor,
                     surfaceColor = surfaceColor,
                     accentColor = accentColor,
-                    isConnected = isConnected,
-                    onToggleConnection = { isConnected = !isConnected }
+                    state = state,
+                    serverAddress = VpnStatus.serverAddress,
+                    errorText = VpnStatus.message,
+                    onToggleConnection = {
+                        if (isActive) {
+                            VpnManager.disconnect(context)
+                        } else {
+                            val link = VpnStorage.link(context)
+                            if (link == null) {
+                                VpnStatus.error(context.getString(R.string.error_no_link))
+                            } else {
+                                val permission = VpnManager.prepareIntent(context)
+                                if (permission != null) {
+                                    pendingLink = link
+                                    permissionLauncher.launch(permission)
+                                } else {
+                                    VpnManager.connect(context, link)
+                                }
+                            }
+                        }
+                    }
                 )
+
                 1 -> LoginScreen(textColor, surfaceColor, accentColor)
                 2 -> SettingsScreen(
                     isDarkTheme = isDarkTheme,
@@ -97,9 +163,14 @@ fun HomeScreen(
     textColor: Color,
     surfaceColor: Color,
     accentColor: Color,
-    isConnected: Boolean,
+    state: ConnectionState,
+    serverAddress: String?,
+    errorText: String?,
     onToggleConnection: () -> Unit
 ) {
+    val isConnected = state == ConnectionState.CONNECTED
+    val isBusy = state == ConnectionState.CONNECTING
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -133,7 +204,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .size(180.dp)
                     .background(
-                        if (isConnected) accentColor else Color.Gray,
+                        if (isActiveForColor(state)) accentColor else Color.Gray,
                         shape = CircleShape
                     )
             ) {
@@ -149,11 +220,35 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = if (isConnected) "Подключено" else "Отключено",
+            text = when (state) {
+                ConnectionState.CONNECTED -> "Подключено"
+                ConnectionState.CONNECTING -> "Подключение…"
+                ConnectionState.ERROR -> "Ошибка"
+                ConnectionState.DISCONNECTED -> "Отключено"
+            },
             color = textColor,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
+
+        if (!errorText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = errorText,
+                color = Color(0xFFFF6B6B),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+        }
+
+        if (isBusy) {
+            Spacer(modifier = Modifier.height(16.dp))
+            androidx.compose.material3.CircularProgressIndicator(
+                color = accentColor,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(24.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
@@ -172,9 +267,9 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
-                    Text(text = "Ваш IP:", color = textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+                    Text(text = "Сервер:", color = textColor.copy(alpha = 0.7f), fontSize = 12.sp)
                     Text(
-                        text = if (isConnected) "185.122.12.34" else "Скрыт",
+                        text = serverAddress ?: "не подключён",
                         color = textColor,
                         fontSize = 14.sp
                     )
@@ -183,6 +278,9 @@ fun HomeScreen(
         }
     }
 }
+
+private fun isActiveForColor(state: ConnectionState): Boolean =
+    state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING
 
 @Composable
 fun LoginScreen(textColor: Color, surfaceColor: Color, accentColor: Color) {
@@ -250,9 +348,15 @@ fun SettingsScreen(
     textColor: Color,
     accentColor: Color
 ) {
+    val context = LocalContext.current
+    var link by remember { mutableStateOf(VpnStorage.link(context).orEmpty()) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var hintIsError by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -264,15 +368,85 @@ fun SettingsScreen(
             modifier = Modifier.align(Alignment.Start)
         )
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(32.dp))
 
         Text(text = "Настройки", color = accentColor, fontSize = 32.sp, fontWeight = FontWeight.Bold)
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        Text(text = "Тема", color = textColor, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = "Сервер",
+            color = textColor,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.align(Alignment.Start)
+        )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = link,
+            onValueChange = {
+                link = it
+                hint = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Ссылка vless://") },
+            textStyle = TextStyle(fontSize = 12.sp, color = textColor),
+            maxLines = 4,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accentColor,
+                unfocusedBorderColor = textColor.copy(alpha = 0.3f),
+                focusedLabelColor = accentColor,
+                unfocusedLabelColor = textColor.copy(alpha = 0.6f),
+                cursorColor = accentColor
+            )
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = {
+                val result = VlessLinkParser.parse(link)
+                val error = result.exceptionOrNull()?.message
+                if (error == null) {
+                    VpnStorage.saveLink(context, link)
+                    VpnStatus.clearError()
+                    hintIsError = false
+                    hint = "Сохранено"
+                } else {
+                    hintIsError = true
+                    hint = error
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(text = "Сохранить", fontSize = 16.sp, color = Color.White)
+        }
+
+        if (hint != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = hint.orEmpty(),
+                color = if (hintIsError) Color(0xFFFF6B6B) else textColor.copy(alpha = 0.7f),
+                fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.Start)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(32.dp))
+
+        Text(
+            text = "Тема",
+            color = textColor,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.align(Alignment.Start)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -292,14 +466,14 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1.5f))
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
 @Composable
 fun ThemeButton(text: String, isSelected: Boolean, onClick: () -> Unit, accentColor: Color) {
     val background = if (isSelected) accentColor else Color.Gray.copy(alpha = 0.3f)
-    val contentColor = if (isSelected) Color.White else Color.White
+    val contentColor = Color.White
 
     Box(
         modifier = Modifier

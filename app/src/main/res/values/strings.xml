@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Mikheev</string>
+    <string name="vpn_channel">VPN</string>
+    <string name="vpn_connecting">Подключение…</string>
+    <string name="vpn_connected_to">Подключено: %1$s</string>
+    <string name="error_no_link">Не указана ссылка на сервер</string>
+    <string name="error_tunnel">Не удалось создать туннель</string>
+    <string name="error_unknown">Неизвестная ошибка</string>
 </resources>
