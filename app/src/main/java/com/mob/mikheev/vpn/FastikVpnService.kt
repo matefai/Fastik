@@ -9,6 +9,8 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.mob.mikheev.MainActivity
@@ -19,6 +21,18 @@ class FastikVpnService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     private var starting = false
     private var stopping = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastUp = 0L
+    private var lastDown = 0L
+    private var lastTick = 0L
+
+    private val statsTicker = object : Runnable {
+        override fun run() {
+            if (tunnel == null) return
+            updateStats()
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -49,6 +63,11 @@ class FastikVpnService : VpnService() {
 
                 XrayCore.start(this, json, fd.fd)
 
+                lastUp = 0L
+                lastDown = 0L
+                lastTick = System.currentTimeMillis()
+                handler.post(statsTicker)
+
                 VpnStatus.connected(config.address)
                 updateNotification(getString(R.string.vpn_connected_to, config.address))
             } catch (e: Exception) {
@@ -67,6 +86,7 @@ class FastikVpnService : VpnService() {
         if (stopping) return
         stopping = true
 
+        handler.removeCallbacks(statsTicker)
         Thread {
             XrayCore.stop()
             closeTunnel()
@@ -164,7 +184,35 @@ class FastikVpnService : VpnService() {
         super.onRevoke()
     }
 
+    private fun updateStats() {
+        val now = System.currentTimeMillis()
+        val elapsed = (now - lastTick).coerceAtLeast(1L)
+        var up = 0L
+        var down = 0L
+
+        val raw = XrayCore.traffic()
+        if (raw.isNotBlank()) {
+            raw.lineSequence().forEach { line ->
+                val parts = line.split(":", limit = 2)
+                if (parts.size != 2) return@forEach
+                val value = parts[1].trim().toLongOrNull() ?: return@forEach
+                when (parts[0].trim()) {
+                    "uplink" -> up += value
+                    "downlink" -> down += value
+                }
+            }
+        }
+
+        val upSpeed = ((up - lastUp).coerceAtLeast(0L) * 1000L) / elapsed
+        val downSpeed = ((down - lastDown).coerceAtLeast(0L) * 1000L) / elapsed
+        lastUp = up
+        lastDown = down
+        lastTick = now
+        VpnStatus.updateTraffic(up, down, upSpeed, downSpeed)
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacks(statsTicker)
         XrayCore.stop()
         closeTunnel()
         if (VpnStatus.state != ConnectionState.ERROR) {

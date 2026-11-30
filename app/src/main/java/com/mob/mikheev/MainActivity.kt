@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +128,13 @@ fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
                     state = state,
                     serverAddress = VpnStatus.serverAddress,
                     errorText = VpnStatus.message,
+                    uplink = VpnStatus.uplinkBytes,
+                    downlink = VpnStatus.downlinkBytes,
+                    uplinkSpeed = VpnStatus.uplinkSpeed,
+                    downlinkSpeed = VpnStatus.downlinkSpeed,
+                    pingMs = VpnStatus.pingMs,
+                    pinging = VpnStatus.pinging,
+                    onPing = { VpnManager.checkPing() },
                     onToggleConnection = {
                         if (isActive) {
                             VpnManager.disconnect(context)
@@ -166,6 +175,13 @@ fun HomeScreen(
     state: ConnectionState,
     serverAddress: String?,
     errorText: String?,
+    uplink: Long,
+    downlink: Long,
+    uplinkSpeed: Long,
+    downlinkSpeed: Long,
+    pingMs: Long,
+    pinging: Boolean,
+    onPing: () -> Unit,
     onToggleConnection: () -> Unit
 ) {
     val isConnected = state == ConnectionState.CONNECTED
@@ -259,25 +275,108 @@ fun HomeScreen(
                 .background(surfaceColor)
                 .padding(16.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = null,
-                    tint = accentColor
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column {
-                    Text(text = "Сервер:", color = textColor.copy(alpha = 0.7f), fontSize = 12.sp)
-                    Text(
-                        text = serverAddress ?: "не подключён",
-                        color = textColor,
-                        fontSize = 14.sp
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        tint = accentColor
                     )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(text = "Сервер:", color = textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+                        Text(
+                            text = serverAddress ?: "не подключён",
+                            color = textColor,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                if (isConnected) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        StatItem(
+                            label = stringResource(R.string.stats_download),
+                            value = formatBytes(downlink),
+                            textColor = textColor
+                        )
+                        StatItem(
+                            label = stringResource(R.string.stats_upload),
+                            value = formatBytes(uplink),
+                            textColor = textColor
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatItem(
+                            label = stringResource(R.string.stats_speed),
+                            value = "↓ ${formatSpeed(downlinkSpeed)}  ↑ ${formatSpeed(uplinkSpeed)}",
+                            textColor = textColor
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.stats_ping),
+                                color = textColor.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = when {
+                                    pinging -> stringResource(R.string.stats_checking)
+                                    pingMs >= 0 -> "$pingMs мс"
+                                    else -> stringResource(R.string.stats_unavailable)
+                                },
+                                color = textColor,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = onPing,
+                        enabled = !pinging,
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = stringResource(R.string.stats_check), color = Color.White)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun StatItem(label: String, value: String, textColor: Color) {
+    Column {
+        Text(text = label, color = textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+        Text(text = value, color = textColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun formatBytes(value: Long): String {
+    val kb = 1024.0
+    val mb = kb * 1024.0
+    val gb = mb * 1024.0
+    val v = value.toDouble()
+    return when {
+        v >= gb -> String.format(Locale.US, "%.2f GB", v / gb)
+        v >= mb -> String.format(Locale.US, "%.1f MB", v / mb)
+        v >= kb -> String.format(Locale.US, "%.0f KB", v / kb)
+        else -> "$value B"
+    }
+}
+
+private fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
 
 private fun isActiveForColor(state: ConnectionState): Boolean =
     state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING

@@ -18,4 +18,13 @@ object VpnManager {
     fun disconnect(context: Context) {
         context.startService(FastikVpnService.stopIntent(context))
     }
+
+    fun checkPing() {
+        if (VpnStatus.pinging) return
+        VpnStatus.updatePinging(true)
+        Thread {
+            val delay = XrayCore.ping("https://www.google.com/generate_204")
+            VpnStatus.setPing(delay)
+        }.start()
+    }
 }

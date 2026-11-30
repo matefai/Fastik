@@ -6,4 +6,12 @@
     <string name="error_no_link">Не указана ссылка на сервер</string>
     <string name="error_tunnel">Не удалось создать туннель</string>
     <string name="error_unknown">Неизвестная ошибка</string>
+    <string name="stats_title">Статистика</string>
+    <string name="stats_download">Скачано</string>
+    <string name="stats_upload">Отдано</string>
+    <string name="stats_speed">Скорость</string>
+    <string name="stats_ping">Пинг</string>
+    <string name="stats_check">Проверить</string>
+    <string name="stats_checking">Проверка…</string>
+    <string name="stats_unavailable">—</string>
 </resources>
