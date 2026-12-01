@@ -506,6 +506,37 @@ fun SettingsScreen(
 
         Button(
             onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty().trim()
+                if (text.isBlank()) {
+                    hintIsError = true
+                    hint = "Буфер обмена пуст"
+                } else {
+                    link = text
+                    val result = VlessLinkParser.parse(text)
+                    val error = result.exceptionOrNull()?.message
+                    if (error == null) {
+                        VpnStorage.saveLink(context, text)
+                        VpnStatus.clearError()
+                        hintIsError = false
+                        hint = "Импортировано и сохранено"
+                    } else {
+                        hintIsError = true
+                        hint = error
+                    }
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor.copy(alpha = 0.85f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(text = "Вставить из буфера", fontSize = 16.sp, color = Color.White)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = {
                 val result = VlessLinkParser.parse(link)
                 val error = result.exceptionOrNull()?.message
                 if (error == null) {

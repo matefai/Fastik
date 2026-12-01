@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mikheev</string>
+    <string name="app_name">FastikVPN</string>
     <string name="vpn_channel">VPN</string>
     <string name="vpn_connecting">Подключение…</string>
     <string name="vpn_connected_to">Подключено: %1$s</string>
