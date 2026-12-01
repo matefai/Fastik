@@ -1,10 +1,14 @@
 package com.mob.mikheev
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +94,7 @@ fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
 
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var pendingLink by remember { mutableStateOf<String?>(null) }
+    var pendingVpnStart by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -97,6 +102,30 @@ fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
         pendingLink?.let { link ->
             VpnManager.connect(context, link)
             pendingLink = null
+        }
+    }
+
+    fun startVpn(link: String) {
+        val permission = VpnManager.prepareIntent(context)
+        if (permission != null) {
+            pendingLink = link
+            permissionLauncher.launch(permission)
+        } else {
+            VpnManager.connect(context, link)
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        if (pendingVpnStart) {
+            pendingVpnStart = false
+            val link = VpnStorage.link(context)
+            if (link == null) {
+                VpnStatus.error(context.getString(R.string.error_no_link))
+            } else {
+                startVpn(link)
+            }
         }
     }
 
@@ -143,12 +172,16 @@ fun FastikVpnApp(isDarkTheme: Boolean, onThemeChange: (Boolean) -> Unit) {
                             if (link == null) {
                                 VpnStatus.error(context.getString(R.string.error_no_link))
                             } else {
-                                val permission = VpnManager.prepareIntent(context)
-                                if (permission != null) {
-                                    pendingLink = link
-                                    permissionLauncher.launch(permission)
+                                val needsNotification = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                if (needsNotification) {
+                                    pendingVpnStart = true
+                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
-                                    VpnManager.connect(context, link)
+                                    startVpn(link)
                                 }
                             }
                         }
